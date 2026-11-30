@@ -5,8 +5,9 @@ import numpy as np
 import matplotlib.pyplot as plt
 import platform
 
-TERRAIN_WIDTH_MM = 9340.0
-TERRAIN_HEIGHT_MM = 9220.0
+TERRAIN_WIDTH_MM = 934.0
+TERRAIN_HEIGHT_MM = 922.0
+BORDER_MARGIN_MM = 5.0
 PIXELS_PER_MM = 1.0
 MAP_WIDTH = round(TERRAIN_WIDTH_MM * PIXELS_PER_MM)
 MAP_HEIGHT = round(TERRAIN_HEIGHT_MM * PIXELS_PER_MM)
@@ -14,7 +15,7 @@ MAP_HEIGHT = round(TERRAIN_HEIGHT_MM * PIXELS_PER_MM)
 MARKER_ROBOT = 4
 MARKER_GOAL = 5
 #CHANGE CAMERA INDEX DEPENDING ON COMPUTER
-CAMERA_INDEX = 0
+CAMERA_INDEX = 1
 if platform.system() == "Windows":
     CAMERA_BACKEND = cv2.CAP_DSHOW
 elif platform.system() == "Darwin":
@@ -237,6 +238,16 @@ def initialize_vision(capture_new_image=None):
         if rw <= 0 or rh <= 0:
             continue
         box = cv2.boxPoints(rect)
+        margin = BORDER_MARGIN_MM * PIXELS_PER_MM
+
+        # Ignore obstacles outside the terrain
+        if (
+            np.any(box[:, 0] < margin)
+            or np.any(box[:, 0] > MAP_WIDTH - 1 - margin)
+            or np.any(box[:, 1] < margin)
+            or np.any(box[:, 1] > MAP_HEIGHT - 1 - margin)
+        ):
+            continue
         diagonal = np.hypot(rw, rh)
         pts = contour.reshape(-1, 2).astype(float)
         fill_ratio = area / (rw * rh)
