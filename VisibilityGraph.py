@@ -4,10 +4,13 @@ from matplotlib.patches import Polygon as MplPolygon
 from shapely.geometry import LineString, Polygon
 import heapq
 
+TERRAIN_WIDTH_MM = 1095.0
+TERRAIN_HEIGHT_MM = 751.0
+
 boundary = [(0, 0),
-            (1085, 0),
-            (1085, 745), 
-            (0, 745)]
+            (1095, 0),
+            (1095, 751), 
+            (0, 751)]
 
 # runs Global Navigation
 def run_global_nav(start, goal, raw_obstacles):
