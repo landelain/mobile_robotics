@@ -1,7 +1,6 @@
 import numpy as np 
 import matplotlib.pyplot as plt
 
-from tdmclient import ClientAsync
 import asyncio, threading, time
 
 
@@ -100,11 +99,10 @@ last_stamp = None
 ekf = None
 latest = None
 node = None
-client = None
 
 
 async def kalman_loop():
-    global last_stamp, running, client, ekf, log, node
+    global last_stamp, running, ekf, log, node
     
     t0 = t_prev = time.perf_counter()
     next_log = 0.0
@@ -150,13 +148,12 @@ async def kalman_loop():
 
 
 
-async def start_kalman(cl, nd):
-    global log, running, last_stamp, ekf, latest, client, node, cam_running, _t0    
+async def start_kalman(nd):
+    global log, running, last_stamp, ekf, latest, node, cam_running, _t0    
     
     
     # setting up thymio variables 
     
-    client = cl
     node = nd
     
     await node.wait_for_variables({"motor.left.speed", "motor.right.speed"})
