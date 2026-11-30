@@ -168,8 +168,8 @@ class MotionController:
         return math.hypot(tx - x, ty - y) < self.distance_tol
     
 
-    async def follow_traj(self, targets):
-        for i, node in enumerate(targets):
+    async def follow_traj(self, trajectory):
+        for i, node in enumerate(trajectory):
             ok = await self.go_to(node)
             print(f"Node {i} {tuple(node)}: {'reached' if ok else 'MISSED'} pose={self.pose().round(1)}")
             if not ok:
