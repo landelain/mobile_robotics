@@ -171,8 +171,8 @@ async def start_kalman(cl, nd):
     def camera_worker():
         import Vision
         while cam_running:
-            # z = Vision.get_current_thymio_pose()
-            z = get_camera_pose()
+            z = Vision.get_current_thymio_pose()
+            # z = get_camera_pose()
             if z is not None:
                 latest["z"] = z
                 latest["t"] = time.perf_counter()
