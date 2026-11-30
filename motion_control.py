@@ -8,6 +8,8 @@ from kalman_filter import *
 # Big variables 
 
 MAX_THYMIO_SPEED = 500
+SPEED_TO_MM_S = 0.335    # [Thymio raw unit -> mm/s] -> tune it on our robot (~0.3-0.4) TUNING
+WHEEL_BASE = 95.0   # [mm] -> distance between wheels -> tune it on our robot TUNING
 
 
 
@@ -22,18 +24,17 @@ def clip(x, lo, hi):
 
 class MotionController:
     
-    def __init__(self, node, v, ekf, dt, timeout, angle_tol, distance_tol, target_closeness, max_attempts, turn_gain, turn_w_min, turn_w_max, head_gain, head_w_max, cross_track_gain, realign_angle, slow_dist):
+    def __init__(self, node, ekf, v=50, dt = 0.05, timeout = 60, angle_tol = math.radians(3), distance_tol = 15.0 , max_attempts = 3, turn_gain = 2.0, turn_w_min = 0.15, turn_w_max = 1.0, head_gain = 2.0, head_w_max = 0.8, cross_track_gain = 0.005, realign_angle = math.radians(35), slow_dist = 6.0):
         
         self.node = node 
-        self.v = v 
         self.ekf = ekf
+        self.v = v 
         
         self.dt = dt # [s] speed of controller (between commands)
         self.timeout = timeout # [s] shuts down if no command after timeout s
         
         self.angle_tol = angle_tol # [rad] angle tolerance 
         self.distance_tol = distance_tol # [mm] distance tolerance
-        self.target_closeness = target_closeness # [mm] distance at which we switch to desired heading = leg
         self.max_attempts = max_attempts # max attemps to go from one node to the other
         
         self.turn_gain = turn_gain # [rad/s] gain for w when turning
@@ -51,9 +52,10 @@ class MotionController:
     # ---------- helpers ----------
 
     def pose(self):
-        return self.ekf.x.copy()       
+        return np.asarray(self.ekf.x).reshape(-1).copy()       
     
     async def set_speed(self, left, right):
+        
         await self.node.set_variables({
             "motor.left.target": [int(left)],
             "motor.right.target": [int(right)]
@@ -61,7 +63,18 @@ class MotionController:
         
     async def stop(self):
         await self.set_speed(0, 0)
+        
        
+    async def command_velocity(self, v, w):
+        
+        v_left = v - (WHEEL_BASE / 2) * w
+        v_right = v + (WHEEL_BASE / 2) * w
+
+        left_motor = v_left / SPEED_TO_MM_S
+        right_motor = v_right / SPEED_TO_MM_S
+
+        await self.set_speed(left_motor, right_motor)
+        
     
     # ---------- motion ----------
     
@@ -79,7 +92,7 @@ class MotionController:
                 if abs(err) < self.angle_tol:
                     return True
                 w = clip(self.turn_gain * abs(err), self.turn_w_min, self.turn_w_max)
-                await self.set_speed(0.0, math.copysign(w, err))
+                await self.command_velocity(0.0, math.copysign(w, err))
                 await asyncio.sleep(self.dt)
             return False
         finally:
@@ -122,9 +135,9 @@ class MotionController:
 
 
                 w = clip(self.head_gain * err, -self.head_w_max, self.head_w_max)
-                v = self.v * clip(distance / self.slow_dist,0.2, 1.0)
+                v = self.v * clip(distance / self.slow_dist, 0.2, 1.0)
                 
-                await self.set_speed(v, w)
+                await self.command_velocity(v, w)
                 await asyncio.sleep(self.dt)
                 
             return "timeout"
@@ -132,18 +145,28 @@ class MotionController:
             await self.stop()
             await asyncio.sleep(0.2)
        
-       
+
     async def go_to(self, target):
         tx, ty = target
-        for _ in range(self.max_attempts):
+        for attempt in range(self.max_attempts):
             x, y, _ = self.pose()
             if math.hypot(tx - x, ty - y) < self.distance_tol:
                 return True
-            await self.turn_to(math.atan2(ty - y, tx - x))
-            await self.drive_to(target)
+            heading = math.atan2(ty - y, tx - x)
+            turned = await self.turn_to(heading)
+            if not turned:
+                print(f"Turn failed on attempt {attempt + 1}")
+                continue
+            result = await self.drive_to(target)
+            if result == "reached":
+                return True
+            if result == "timeout":
+                print(f"Drive timeout on attempt {attempt + 1}")
+            elif result == "realign":
+                print(f"Realigning on attempt {attempt + 1}")
         x, y, _ = self.pose()
         return math.hypot(tx - x, ty - y) < self.distance_tol
-
+    
 
     async def follow_traj(self, targets):
         for i, node in enumerate(targets):
