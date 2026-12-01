@@ -290,7 +290,7 @@ class MotionController:
             await self.stop()
     
 
-    async def follow_traj(self, trajectory, client):
+    async def follow_traj(self, trajectory):
 
         await self.stop()
         if len(trajectory) < 2:
@@ -324,7 +324,7 @@ class MotionController:
                         if avoidance_count > 3 or len(segment) < 2:
                             return False
 
-                        ok = await self.avoid_obstacle(segment, client)
+                        ok = await self.avoid_obstacle(segment)
 
                         if not ok:
                             return False
