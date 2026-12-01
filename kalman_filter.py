@@ -18,7 +18,7 @@ MAX_AGE = 0.3 # [s] -> ignore camera frames older than this (at 30fps its reason
 R_TUNED = np.diag([0.05869203500000153, 0.05094229499999994, 9.027500000000001e-05])
 
 
-LOG_BOOL = True
+LOG_BOOL = False
 LOG_TIME = 0.05 # [s]
 V_TEST = 20.0  # [mm/s]
 
@@ -201,7 +201,7 @@ async def start_kalman(nd):
     # launch main loop
     
     task = asyncio.create_task(kalman_loop())
-    return task
+    return task, ekf
     
     
 async def stop_kalman(task):
