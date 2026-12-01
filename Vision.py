@@ -5,8 +5,8 @@ import numpy as np
 import matplotlib.pyplot as plt
 import platform
 
-TERRAIN_WIDTH_MM = 9340.0
-TERRAIN_HEIGHT_MM = 9220.0
+TERRAIN_WIDTH_MM = 934.0
+TERRAIN_HEIGHT_MM = 922.0
 PIXELS_PER_MM = 1.0
 MAP_WIDTH = round(TERRAIN_WIDTH_MM * PIXELS_PER_MM)
 MAP_HEIGHT = round(TERRAIN_HEIGHT_MM * PIXELS_PER_MM)
