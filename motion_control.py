@@ -24,7 +24,7 @@ def clip(x, lo, hi):
 
 class MotionController:
     
-    def __init__(self, node, ekf, v=50, dt = 0.05, timeout = 60, angle_tol = math.radians(3), distance_tol = 15.0 , max_attempts = 3, turn_gain = 0.8, turn_w_min = 0.15, turn_w_max = 1.0, head_gain = 2.0, head_w_max = 0.1, cross_track_gain = 0.005, realign_angle = math.radians(35), slow_dist = 6.0):
+    def __init__(self, node, ekf, v=50, dt = 0.05, timeout = 60, angle_tol = math.radians(3), distance_tol = 20.0 , max_attempts = 3, turn_gain = 0.8, turn_w_min = 0.15, turn_w_max = 1.0, head_gain = 2.0, head_w_max = 0.2, cross_track_gain = 0.005, realign_angle = math.radians(35), slow_dist = 6.0):
         
         self.node = node 
         self.ekf = ekf
