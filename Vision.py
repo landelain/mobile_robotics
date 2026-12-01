@@ -4,10 +4,11 @@ import cv2
 import numpy as np
 import matplotlib.pyplot as plt
 import platform
+import threading
 
-TERRAIN_WIDTH_MM = 934.0
-TERRAIN_HEIGHT_MM = 922.0
-BORDER_MARGIN_MM = 5.0
+
+TERRAIN_WIDTH_MM = 1095.0
+TERRAIN_HEIGHT_MM = 751.0
 PIXELS_PER_MM = 1.0
 MAP_WIDTH = round(TERRAIN_WIDTH_MM * PIXELS_PER_MM)
 MAP_HEIGHT = round(TERRAIN_HEIGHT_MM * PIXELS_PER_MM)
@@ -30,7 +31,7 @@ ROBOT_LENGTH_MM = 110.0
 ROBOT_WIDTH_MM = 110.0
 ROBOT_EXTRA_MARGIN_MM = 15.0
 MARKER_MARGIN_MM = 10.0
-DARK_THRESHOLD = 45 
+DARK_THRESHOLD = 80
 MIN_OBSTACLE_AREA_MM2 = 1000.0
 RECTANGULARITY_MIN = 0.65
 MIN_SIDE_COVERAGE = 0.40
@@ -38,6 +39,48 @@ SIDE_DISTANCE_RATIO = 0.15
 CORNER_DISTANCE_RATIO = 0.20
 
 camera = None
+
+
+
+EXPOSURE_VALUE = -6        # Windows/DSHOW: typically -13..-1 (log2 seconds). Lower = darker
+AUTO_EXPOSURE_OFF = True
+BRIGHTNESS_VALUE = None    # optional, e.g. 0..255 depending on camera
+GAMMA_FALLBACK = 1.5       # >1 darkens in software (set to 1.0 to disable)
+
+def configure_camera(cam):
+    """Try to lock exposure on the camera. Drivers differ, so each call is best-effort."""
+    system = platform.system()
+
+    if AUTO_EXPOSURE_OFF:
+        if system == "Windows":
+            # DSHOW: 0.25 = manual mode, 0.75 = auto
+            cam.set(cv2.CAP_PROP_AUTO_EXPOSURE, 0.25)
+        elif system == "Linux":
+            # V4L2: 1 = manual, 3 = auto (aperture priority)
+            cam.set(cv2.CAP_PROP_AUTO_EXPOSURE, 1)
+        else:
+            # macOS/AVFoundation: usually ignored
+            cam.set(cv2.CAP_PROP_AUTO_EXPOSURE, 0)
+
+    cam.set(cv2.CAP_PROP_EXPOSURE, EXPOSURE_VALUE)
+
+    if BRIGHTNESS_VALUE is not None:
+        cam.set(cv2.CAP_PROP_BRIGHTNESS, BRIGHTNESS_VALUE)
+
+    print("Exposure now:", cam.get(cv2.CAP_PROP_EXPOSURE),
+          "| Auto exposure:", cam.get(cv2.CAP_PROP_AUTO_EXPOSURE))
+
+
+def apply_gamma(frame, gamma=GAMMA_FALLBACK):
+    """Software darkening fallback when the driver ignores exposure settings."""
+    if gamma == 1.0:
+        return frame
+    table = np.array([((i / 255.0) ** gamma) * 255 for i in range(256)], dtype=np.uint8)
+    return cv2.LUT(frame, table)
+
+
+
+
 
 def start_camera():
     global camera
@@ -52,6 +95,7 @@ def start_camera():
         camera = None
         raise RuntimeError("Camera unavailable")
 
+    configure_camera(camera)
 
 
 aruco = cv2.aruco
@@ -71,12 +115,14 @@ def initialize_vision(capture_new_image=None):
         if not camera.isOpened():
             camera.release()
             raise RuntimeError('Camera unavailable')
+        configure_camera(camera)
         try:
-            for _ in range(15):
+            for _ in range(60):
                 ok, frame = camera.read()
             if not ok:
                 raise RuntimeError('Camera capture failed')
-            img = frame.copy()
+            img = apply_gamma(frame.copy())
+            
         finally:
             camera.release()
         if not cv2.imwrite(str(IMAGE_PATH), img):
@@ -340,6 +386,7 @@ def get_current_thymio_pose():
 
     if not ok:
         return None
+    frame = apply_gamma(frame)
 
     corners, ids, _ = detector.detectMarkers(frame)
 
@@ -354,7 +401,7 @@ def get_current_thymio_pose():
 
     theta = math.atan2(fy - y, fx - x)
 
-    return [round(x, 2), round(y, 2), round(theta, 2)]
+    return [round(x, 2), round(y, 2), round(theta, 2)] # change here
 
 def show_thymio_goal():
     fig, ax = plt.subplots(figsize=(13, 8))
@@ -417,6 +464,77 @@ def show_thymio_goal():
     ax.set_title('Thymio and Goal positions')
     ax.set_aspect('equal')
     plt.show()
+    
+    
+def live_camera_worker():
+    start_camera()
+
+    
+    # Convert obstacle coordinates back to camera pixels
+    H_inv = np.linalg.inv(H)
+
+    obstacle_boxes = []
+
+    for obs in obstacles_px:
+        box = np.float32(obs['box']).reshape(1, 4, 2)
+
+        box_camera = cv2.perspectiveTransform(
+            box, H_inv
+        )[0]
+
+        obstacle_boxes.append(
+            np.rint(box_camera).astype(np.int32)
+        )
+
+    try:
+        while True:
+            ok, frame = camera.read()
+
+            if not ok:
+                break
+# Draw static obstacles in green
+            for box in obstacle_boxes:
+                cv2.polylines(
+                    frame, [box], True, (0, 255, 0), 2
+                )
+
+            # Detect ArUco markers
+            corners, ids, _ = detector.detectMarkers(frame)
+
+            if ids is not None:
+                for pts, marker_id in zip(corners, ids.flatten()):
+
+                    if marker_id == MARKER_ROBOT:
+                        color = (0, 0, 255)
+
+                    elif marker_id == MARKER_GOAL:
+                        color = (255, 0, 0)
+
+                    else:
+                        continue
+
+                    box = np.rint(pts[0]).astype(np.int32)
+
+                    cv2.polylines(
+                        frame, [box], True, color, 2
+                    )
+
+            cv2.imshow("Live camera", frame)
+
+            # Press Q or ESC to exit
+            key = cv2.waitKey(1) & 0xFF
+
+            if key == ord('q') or key == 27:
+                break
+
+    finally:
+        cv2.destroyAllWindows()
+    
+
+def show_live_camera():
+    live_thread = threading.Thread(target=live_camera_worker, daemon=True)
+    live_thread.start() 
+    
 
 def stop_camera():
     global camera
