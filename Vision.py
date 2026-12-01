@@ -378,30 +378,44 @@ def get_goal_pose():
         return None
     return [round(goal_pose[k], 2) for k in ('x_mm', 'y_mm')]
 
+# def get_current_thymio_pose():
+#     if camera is None or not camera.isOpened():
+#         return None
+
+#     ok, frame = camera.read()
+
+#     if not ok:
+#         return None
+#     frame = apply_gamma(frame)
+
+#     corners, ids, _ = detector.detectMarkers(frame)
+
+#     if ids is None or MARKER_ROBOT not in ids.flatten():
+#         return None
+
+#     idx = int(np.where(ids.flatten() == MARKER_ROBOT)[0][0])
+#     pts = corners[idx][0]
+
+#     x, y = pixel_to_mm(*pts.mean(axis=0))
+#     fx, fy = pixel_to_mm(*((pts[0] + pts[1]) / 2))
+
+#     theta = math.atan2(fy - y, fx - x)
+
+#     return [round(x, 2), round(y, 2), round(theta, 2)] # change here
+
 def get_current_thymio_pose():
+    if _live_thread is not None and _live_thread.is_alive():
+        with _frame_lock:
+            return _latest_pose          # computed by the worker
+
+    # original behaviour when the live view is off
     if camera is None or not camera.isOpened():
         return None
-
     ok, frame = camera.read()
-
     if not ok:
         return None
-    frame = apply_gamma(frame)
-
-    corners, ids, _ = detector.detectMarkers(frame)
-
-    if ids is None or MARKER_ROBOT not in ids.flatten():
-        return None
-
-    idx = int(np.where(ids.flatten() == MARKER_ROBOT)[0][0])
-    pts = corners[idx][0]
-
-    x, y = pixel_to_mm(*pts.mean(axis=0))
-    fx, fy = pixel_to_mm(*((pts[0] + pts[1]) / 2))
-
-    theta = math.atan2(fy - y, fx - x)
-
-    return [round(x, 2), round(y, 2), round(theta, 2)] # change here
+    corners, ids, _ = detector.detectMarkers(apply_gamma(frame))
+    return _pose_from_markers(corners, ids)
 
 def show_thymio_goal():
     fig, ax = plt.subplots(figsize=(13, 8))
@@ -466,79 +480,179 @@ def show_thymio_goal():
     plt.show()
     
     
-def live_camera_worker():
-    start_camera()
+# def live_camera_worker():
+#     start_camera()
 
     
-    # Convert obstacle coordinates back to camera pixels
-    H_inv = np.linalg.inv(H)
+#     # Convert obstacle coordinates back to camera pixels
+#     H_inv = np.linalg.inv(H)
 
-    obstacle_boxes = []
+#     obstacle_boxes = []
 
-    for obs in obstacles_px:
-        box = np.float32(obs['box']).reshape(1, 4, 2)
+#     for obs in obstacles_px:
+#         box = np.float32(obs['box']).reshape(1, 4, 2)
 
-        box_camera = cv2.perspectiveTransform(
-            box, H_inv
-        )[0]
+#         box_camera = cv2.perspectiveTransform(
+#             box, H_inv
+#         )[0]
 
-        obstacle_boxes.append(
-            np.rint(box_camera).astype(np.int32)
-        )
+#         obstacle_boxes.append(
+#             np.rint(box_camera).astype(np.int32)
+#         )
 
+#     try:
+#         while True:
+#             ok, frame = camera.read()
+
+#             if not ok:
+#                 break
+# # Draw static obstacles in green
+#             for box in obstacle_boxes:
+#                 cv2.polylines(
+#                     frame, [box], True, (0, 255, 0), 2
+#                 )
+
+#             # Detect ArUco markers
+#             corners, ids, _ = detector.detectMarkers(frame)
+
+#             if ids is not None:
+#                 for pts, marker_id in zip(corners, ids.flatten()):
+
+#                     if marker_id == MARKER_ROBOT:
+#                         color = (0, 0, 255)
+
+#                     elif marker_id == MARKER_GOAL:
+#                         color = (255, 0, 0)
+
+#                     else:
+#                         continue
+
+#                     box = np.rint(pts[0]).astype(np.int32)
+
+#                     cv2.polylines(
+#                         frame, [box], True, color, 2
+#                     )
+
+#             cv2.imshow("Live camera", frame)
+
+#             # Press Q or ESC to exit
+#             key = cv2.waitKey(1) & 0xFF
+
+#             if key == ord('q') or key == 27:
+#                 break
+
+#     finally:
+#         cv2.destroyAllWindows()
+    
+
+# def show_live_camera():
+#     live_thread = threading.Thread(target=live_camera_worker, daemon=True)
+#     live_thread.start() 
+    
+
+# def stop_camera():
+#     global camera
+
+#     if camera is not None:
+#         camera.release()
+#         camera = None
+
+
+_latest_frame = None
+_latest_pose = None
+_frame_lock = threading.Lock()
+_live_stop = threading.Event()
+_live_thread = None
+
+
+def _pose_from_markers(corners, ids):
+    if ids is None or MARKER_ROBOT not in ids.flatten():
+        return None
+    idx = int(np.where(ids.flatten() == MARKER_ROBOT)[0][0])
+    pts = corners[idx][0]
+    x, y = pixel_to_mm(*pts.mean(axis=0))
+    fx, fy = pixel_to_mm(*((pts[0] + pts[1]) / 2))
+    return [round(x, 2), round(y, 2), round(math.atan2(fy - y, fx - x), 2)]
+
+
+def live_camera_worker():
+    """Background thread: capture + detect only. No OpenCV GUI calls here."""
+    global _latest_frame, _latest_pose
     try:
-        while True:
-            ok, frame = camera.read()
+        start_camera()
+        H_inv = np.linalg.inv(H)
+        obstacle_boxes = []
+        for obs in obstacles_px:
+            box = np.float32(obs['box']).reshape(1, 4, 2)
+            box_camera = cv2.perspectiveTransform(box, H_inv)[0]
+            obstacle_boxes.append(np.rint(box_camera).astype(np.int32))
 
+        while not _live_stop.is_set():
+            ok, frame = camera.read()
             if not ok:
                 break
-# Draw static obstacles in green
-            for box in obstacle_boxes:
-                cv2.polylines(
-                    frame, [box], True, (0, 255, 0), 2
-                )
+            frame = apply_gamma(frame)
 
-            # Detect ArUco markers
+            for box in obstacle_boxes:
+                cv2.polylines(frame, [box], True, (0, 255, 0), 2)
+
             corners, ids, _ = detector.detectMarkers(frame)
+            pose = _pose_from_markers(corners, ids)
 
             if ids is not None:
                 for pts, marker_id in zip(corners, ids.flatten()):
-
                     if marker_id == MARKER_ROBOT:
                         color = (0, 0, 255)
-
                     elif marker_id == MARKER_GOAL:
                         color = (255, 0, 0)
-
                     else:
                         continue
+                    cv2.polylines(frame, [np.rint(pts[0]).astype(np.int32)], True, color, 2)
 
-                    box = np.rint(pts[0]).astype(np.int32)
+            with _frame_lock:
+                _latest_frame = frame
+                _latest_pose = pose
+    except Exception as e:
+        print("Live camera worker error:", e)
+    finally:
+        _live_stop.set()
 
-                    cv2.polylines(
-                        frame, [box], True, color, 2
-                    )
 
-            cv2.imshow("Live camera", frame)
+async def show_live_camera():
+    """Starts the capture thread and displays frames on the main thread."""
+    global _live_thread
+    if _live_thread is None or not _live_thread.is_alive():
+        _live_stop.clear()
+        _live_thread = threading.Thread(target=live_camera_worker, daemon=True)
+        _live_thread.start()
 
-            # Press Q or ESC to exit
+    try:
+        while not _live_stop.is_set():
+            with _frame_lock:
+                frame = _latest_frame
+            if frame is not None:
+                cv2.imshow("Live camera", frame)
             key = cv2.waitKey(1) & 0xFF
-
             if key == ord('q') or key == 27:
+                _live_stop.set()
                 break
-
+            await asyncio.sleep(0.03)
     finally:
         cv2.destroyAllWindows()
-    
+        cv2.waitKey(1)
 
-def show_live_camera():
-    live_thread = threading.Thread(target=live_camera_worker, daemon=True)
-    live_thread.start() 
-    
+
+def stop_live_camera():
+    global _live_thread
+    _live_stop.set()
+    if _live_thread is not None:
+        _live_thread.join(timeout=2)
+        _live_thread = None
+
 
 def stop_camera():
     global camera
-
+    stop_live_camera()
     if camera is not None:
         camera.release()
         camera = None
