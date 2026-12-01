@@ -4,6 +4,7 @@ import cv2
 import numpy as np
 import matplotlib.pyplot as plt
 import platform
+import threading
 
 # TERRAIN_WIDTH_MM = 934.0
 # TERRAIN_HEIGHT_MM = 922.0
@@ -33,7 +34,7 @@ ROBOT_LENGTH_MM = 110.0
 ROBOT_WIDTH_MM = 110.0
 ROBOT_EXTRA_MARGIN_MM = 15.0
 MARKER_MARGIN_MM = 10.0
-DARK_THRESHOLD = 100 
+DARK_THRESHOLD = 80
 MIN_OBSTACLE_AREA_MM2 = 1000.0
 RECTANGULARITY_MIN = 0.65
 MIN_SIDE_COVERAGE = 0.40
@@ -119,7 +120,7 @@ def initialize_vision(capture_new_image=None):
             raise RuntimeError('Camera unavailable')
         configure_camera(camera)
         try:
-            for _ in range(15):
+            for _ in range(60):
                 ok, frame = camera.read()
             if not ok:
                 raise RuntimeError('Camera capture failed')
@@ -456,6 +457,77 @@ def show_thymio_goal():
     ax.set_title('Thymio and Goal positions')
     ax.set_aspect('equal')
     plt.show()
+    
+    
+def live_camera_worker():
+    start_camera()
+
+    
+    # Convert obstacle coordinates back to camera pixels
+    H_inv = np.linalg.inv(H)
+
+    obstacle_boxes = []
+
+    for obs in obstacles_px:
+        box = np.float32(obs['box']).reshape(1, 4, 2)
+
+        box_camera = cv2.perspectiveTransform(
+            box, H_inv
+        )[0]
+
+        obstacle_boxes.append(
+            np.rint(box_camera).astype(np.int32)
+        )
+
+    try:
+        while True:
+            ok, frame = camera.read()
+
+            if not ok:
+                break
+# Draw static obstacles in green
+            for box in obstacle_boxes:
+                cv2.polylines(
+                    frame, [box], True, (0, 255, 0), 2
+                )
+
+            # Detect ArUco markers
+            corners, ids, _ = detector.detectMarkers(frame)
+
+            if ids is not None:
+                for pts, marker_id in zip(corners, ids.flatten()):
+
+                    if marker_id == MARKER_ROBOT:
+                        color = (0, 0, 255)
+
+                    elif marker_id == MARKER_GOAL:
+                        color = (255, 0, 0)
+
+                    else:
+                        continue
+
+                    box = np.rint(pts[0]).astype(np.int32)
+
+                    cv2.polylines(
+                        frame, [box], True, color, 2
+                    )
+
+            cv2.imshow("Live camera", frame)
+
+            # Press Q or ESC to exit
+            key = cv2.waitKey(1) & 0xFF
+
+            if key == ord('q') or key == 27:
+                break
+
+    finally:
+        cv2.destroyAllWindows()
+    
+
+def show_live_camera():
+    live_thread = threading.Thread(target=live_camera_worker, daemon=True)
+    live_thread.start() 
+    
 
 def stop_camera():
     global camera
