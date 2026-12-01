@@ -619,25 +619,54 @@ def live_camera_worker():
         _live_stop.set()
 
 
-async def show_live_camera():
+async def show_live_camera(coords=None):  # NEW
     """Starts the capture thread and displays frames on the main thread."""
     global _live_thread
+
+    # NEW: Convert path from mm to camera pixels
+    path_camera = None
+
+    if coords is not None and len(coords) >= 2:
+        H_mm_inv = np.linalg.inv(H_mm)
+        path_mm = np.float32(coords).reshape(-1, 1, 2)
+        path_camera = cv2.perspectiveTransform(path_mm, H_mm_inv)
+        path_camera = np.rint(path_camera).astype(np.int32)
+
     if _live_thread is None or not _live_thread.is_alive():
         _live_stop.clear()
-        _live_thread = threading.Thread(target=live_camera_worker, daemon=True)
+        _live_thread = threading.Thread(
+            target=live_camera_worker, daemon=True
+        )
         _live_thread.start()
 
     try:
         while not _live_stop.is_set():
             with _frame_lock:
-                frame = _latest_frame
+               
+                frame = (
+                    _latest_frame.copy()
+                    if _latest_frame is not None else None
+                )
+
             if frame is not None:
+
+                
+                if path_camera is not None:
+                    cv2.polylines(
+                        frame, [path_camera], False,
+                        (0, 255, 255), 3
+                    )
+
                 cv2.imshow("Live camera", frame)
+
             key = cv2.waitKey(1) & 0xFF
+
             if key == ord('q') or key == 27:
                 _live_stop.set()
                 break
+
             await asyncio.sleep(0.03)
+
     finally:
         cv2.destroyAllWindows()
         cv2.waitKey(1)
