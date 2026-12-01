@@ -4,7 +4,7 @@ import cv2
 import numpy as np
 import matplotlib.pyplot as plt
 import platform
-import threading
+import asyncio, threading
 
 
 TERRAIN_WIDTH_MM = 1095.0

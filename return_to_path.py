@@ -2,6 +2,7 @@
 import math
 from platform import node
 import time
+import asyncio
 
 
 SPEED_TO_MM_S = 0.335
@@ -104,7 +105,7 @@ def compute_heading(a, b, prev_heading):
 
 async def monitored_move(
     left, right, duration,
-    set_speed, client, node,
+    set_speed, node,
     turning=False
 ):
 
@@ -140,7 +141,7 @@ async def monitored_move(
             )
 
             if remaining > 0:
-                await client.sleep(min(DT, remaining))
+                await asyncio.sleep(min(DT, remaining))
 
         return True
 
@@ -153,7 +154,7 @@ async def monitored_move(
 # 4. ROTATE ROBOT
 # ==================================================
 
-async def turn(v, theta, set_speed, client, node):
+async def turn(v, theta, set_speed, node):
 
     if v <= 0:
         raise ValueError("Speed must be positive")
@@ -171,7 +172,6 @@ async def turn(v, theta, set_speed, client, node):
         direction * thymio_v,
         duration,
         set_speed,
-        client,
         node,
         turning=True
     )
@@ -181,7 +181,7 @@ async def turn(v, theta, set_speed, client, node):
 # 5. DRIVE FORWARD
 # ==================================================
 
-async def forward(v, d, set_speed, client, node):
+async def forward(v, d, set_speed, node):
 
     if v <= 0:
         raise ValueError("Speed must be positive")
@@ -195,7 +195,6 @@ async def forward(v, d, set_speed, client, node):
         thymio_v,
         duration,
         set_speed,
-        client,
         node
     )
 
@@ -208,7 +207,6 @@ async def return_to_path(
     global_path,
     robot_pose,
     set_speed,
-    client,
     node,
     v=30
 ):
@@ -237,7 +235,7 @@ async def return_to_path(
     # Rotate towards the return point
     success = await turn(
         v, heading,
-        set_speed, client, node
+        set_speed, node
     )
 
     if not success:
@@ -246,7 +244,7 @@ async def return_to_path(
     # Drive towards the return point
     success = await forward(
         v, distance,
-        set_speed, client, node
+        set_speed, node
     )
 
     if not success:
@@ -267,7 +265,7 @@ async def return_to_path(
 
     success = await turn(
         v, alignment_angle,
-        set_speed, client, node
+        set_speed, node
     )
 
     if not success:

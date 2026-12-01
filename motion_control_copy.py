@@ -207,7 +207,7 @@ class MotionController:
         return math.hypot(tx - x, ty - y) < self.distance_tol
 
     # ---------- Local Navigation: Obstacle avoidance ----------
-    async def avoid_obstacle(self, global_path, client):
+    async def avoid_obstacle(self, global_path):
         start = time.monotonic()
         previous_state = None
         try:
@@ -260,7 +260,6 @@ class MotionController:
                         global_path,
                         pose,
                         self.set_speed,
-                        client,
                         self.node,
                         v=30
                     )
@@ -280,7 +279,7 @@ class MotionController:
                 # Execute Local Navigation motor commands
                 await self.set_speed(left, right)
 
-                await client.sleep(self.dt)
+                await asyncio.sleep(self.dt)
 
             print("Obstacle avoidance timeout")
 
