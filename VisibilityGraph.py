@@ -4,17 +4,19 @@ from matplotlib.patches import Polygon as MplPolygon
 from shapely.geometry import LineString, Polygon
 import heapq
 
-TERRAIN_WIDTH_MM = 1095.0
-TERRAIN_HEIGHT_MM = 751.0
+TERRAIN_WIDTH_MM = 1159.0
+TERRAIN_HEIGHT_MM = 796.0
+THYMIO_SIDE = 55
+SIDE_MARGIN = 35
 
 boundary = [(0, 0),
-            (1095, 0),
-            (1095, 751), 
-            (0, 751)]
+            (TERRAIN_WIDTH_MM, 0),
+            (TERRAIN_WIDTH_MM, TERRAIN_HEIGHT_MM), 
+            (0, TERRAIN_HEIGHT_MM)]
 
 # runs Global Navigation
 def run_global_nav(start, goal, raw_obstacles):
-    obstacles = grow_obstacles(raw_obstacles, 80)
+    obstacles = grow_obstacles(raw_obstacles, THYMIO_SIDE + SIDE_MARGIN)
     nodes = np.array([start, goal] + [v for ob in obstacles for v in ob])
     neighbors = plot_path_options(nodes, boundary, obstacles)
     distance = map_distances(nodes)

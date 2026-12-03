@@ -94,7 +94,7 @@ async def run_navigation(global_path, set_speed, client, node):
                 await set_speed(0, 0)
 
                 success = await return_to_path(
-                    global_path[waypoint-1:waypoint+1],
+                    global_path[waypoint-1:],
                     pose,
                     set_speed,
                     client,
