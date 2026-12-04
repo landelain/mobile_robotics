@@ -43,7 +43,7 @@ async def run_navigation(global_path, set_speed, client, node):
     live_task = None
 
     try:
-        task = await kf.start_kalman(client, node)
+        task, ekf = await kf.start_kalman(node)
 
         # Start live camera with path and Kalman uncertainty
         live_task = asyncio.create_task(
