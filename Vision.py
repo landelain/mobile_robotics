@@ -11,8 +11,8 @@ import ipywidgets as widgets
 from IPython.display import display
 
 
-TERRAIN_WIDTH_MM = 1159.0
-TERRAIN_HEIGHT_MM = 796.0
+TERRAIN_WIDTH_MM = 1095.0
+TERRAIN_HEIGHT_MM = 751.0
 PIXELS_PER_MM = 1.0
 MAP_WIDTH = round(TERRAIN_WIDTH_MM * PIXELS_PER_MM)
 MAP_HEIGHT = round(TERRAIN_HEIGHT_MM * PIXELS_PER_MM)
@@ -21,7 +21,7 @@ BORDER_MARGIN_MM = 5
 MARKER_ROBOT = 4
 MARKER_GOAL = 5
 #CHANGE CAMERA INDEX DEPENDING ON COMPUTER
-CAMERA_INDEX = 0
+CAMERA_INDEX = 1
 if platform.system() == "Windows":
     CAMERA_BACKEND = cv2.CAP_DSHOW
 elif platform.system() == "Darwin":
@@ -624,11 +624,38 @@ def live_camera_worker():
         _live_stop.set()
 
 
-async def show_live_camera(coords=None):  # NEW
+def draw_uncertainty_ellipse(frame, ekf):
+    # Estimated position in mm
+    center = ekf.x[:2].copy()
+
+    P_xy = ekf.P[:2, :2].copy()
+    P_xy = (P_xy + P_xy.T) / 2
+    eigenvalues, eigenvectors = np.linalg.eigh(P_xy)
+    eigenvalues = np.maximum(eigenvalues, 0)
+
+    # 95% confidence ellipse
+    radii = np.sqrt(5.991 * eigenvalues)
+    angles = np.linspace(0, 2 * np.pi, 60)
+    circle = np.array([np.cos(angles), np.sin(angles)])
+    ellipse_mm = (
+        eigenvectors @ np.diag(radii) @ circle
+    ).T + center
+
+    # Convert mm to camera pixels
+    ellipse_px = cv2.perspectiveTransform(
+        np.float32(ellipse_mm).reshape(-1, 1, 2),
+        np.linalg.inv(H_mm)
+    )
+    ellipse_px = np.rint(ellipse_px).astype(np.int32)
+    cv2.polylines(
+        frame, [ellipse_px], True, (255, 0, 255), 2
+    )
+
+async def show_live_camera(coords=None, ekf=None):
     """Starts the capture thread and displays frames on the main thread."""
     global _live_thread
 
-    # NEW: Convert path from mm to camera pixels
+    # Convert path from mm to camera pixels
     path_camera = None
 
     if coords is not None and len(coords) >= 2:
@@ -647,7 +674,6 @@ async def show_live_camera(coords=None):  # NEW
     try:
         while not _live_stop.is_set():
             with _frame_lock:
-               
                 frame = (
                     _latest_frame.copy()
                     if _latest_frame is not None else None
@@ -655,12 +681,16 @@ async def show_live_camera(coords=None):  # NEW
 
             if frame is not None:
 
-                
+                # Draw global path
                 if path_camera is not None:
                     cv2.polylines(
                         frame, [path_camera], False,
                         (0, 255, 255), 3
                     )
+
+                # Draw Kalman uncertainty ellipse
+                if ekf is not None:
+                    draw_uncertainty_ellipse(frame, ekf)
 
                 cv2.imshow("Live camera", frame)
 
