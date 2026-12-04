@@ -118,8 +118,6 @@ async def kalman_loop():
             v_l, v_r = read_wheels_speed(node)
             ekf.Q = Q_RATE * dt
             ekf.predict(v_l, v_r, dt)
-            
-            print(ekf.P)
 
             # update with new/recent camera observation
             z, rejected = None, False

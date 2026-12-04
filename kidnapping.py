@@ -35,48 +35,52 @@ async def wait_for_kidnap(node):
         await asyncio.sleep(POLL_DT)
 
 
-async def wait_for_landing(node):
-    count = 0
+async def wait_for_landing(node, client):
+    count, last = 0, None
     while True:
         count = count + 1 if not airborne(node) else 0
         if count >= LAND_SAMPLES:
             return
-        await asyncio.sleep(POLL_DT)
+        await client.sleep(POLL_DT)
+        # await asyncio.sleep(POLL_DT)
 
 
 # ---- main functions ---------
 
 
-async def run_mission(node, global_path, coords):
+async def run_mission(node, coords):
     
-    print("starting live camera...")
-    start_live_camera_new(global_path)
     
     print("starting Kalman...")
     task, ekf = await start_kalman(node)
+    
+    print("starting live camera...")
+    global_path = [tuple(p) for p in coords]
+    start_live_camera_new(global_path, lambda : ekf)
+        
     mc = motion_control.MotionController(node, ekf, v=50)
     
     try:
         print("starting motion controller...")
         await mc.follow_traj(coords)
     finally:
-        stop_live_camera()
         await mc.stop()
         log = await stop_kalman(task)
+        stop_live_camera()
         
         dts = np.diff(log["t"])
-        print(1/np.median(dts), "Hz", dts.max(), "s")
+        print("kalman frequency : ", 1/np.median(dts), "Hz", dts.max(), "s")
 
 
-async def start_watched_mission(node, obstacles, goal):
+async def start_watched_mission(node, client, obstacles, goal):
     await node.wait_for_variables({"prox.ground.reflected"})
 
     while True:
         
         start = tuple(get_current_thymio_pose()[:2])
-        global_path, coords = await run_global_nav(start, goal, obstacles)      
+        path, coords = run_global_nav(start, goal, obstacles, False)      
 
-        mission  = asyncio.create_task(run_mission(node, global_path, coords))
+        mission  = asyncio.create_task(run_mission(node, coords))
         watch = asyncio.create_task(wait_for_kidnap(node))
 
         done, _ = await asyncio.wait({mission, watch}, return_when=asyncio.FIRST_COMPLETED)
@@ -98,6 +102,10 @@ async def start_watched_mission(node, obstacles, goal):
         await node.set_variables({"motor.left.target": [0], "motor.right.target": [0]})
 
         print("waiting for thymio to be put down...")
-        await wait_for_landing(node)
+        
+        await node.watch(variables=True)   
+        await node.wait_for_variables({"prox.ground.reflected"})
+
+        await wait_for_landing(node, client)
         await asyncio.sleep(1.0)   
         print("landed, reruns global nav, restart kalman, restart")

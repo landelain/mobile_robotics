@@ -15,14 +15,14 @@ boundary = [(0, 0),
             (0, TERRAIN_HEIGHT_MM)]
 
 # runs Global Navigation
-def run_global_nav(start, goal, raw_obstacles):
+def run_global_nav(start, goal, raw_obstacles, plotting = True):
     obstacles = grow_obstacles(raw_obstacles, THYMIO_SIDE + SIDE_MARGIN)
     nodes = np.array([start, goal] + [v for ob in obstacles for v in ob])
-    neighbors = plot_path_options(nodes, boundary, obstacles)
+    neighbors = plot_path_options(nodes, boundary, obstacles, plotting)
     distance = map_distances(nodes)
     path, cost, explored, ops, coords = path_search(nodes, neighbors, distance)
-
-    plot_route(path, obstacles, start, goal, nodes, boundary)
+    if plotting:
+        plot_route(path, obstacles, start, goal, nodes, boundary)
     return path, coords
 
 # adds buffer to obstacles
@@ -114,7 +114,7 @@ def plot_route(path, obstacles, start, goal, nodes, boundary):
                      color="tab:red", linewidth=0.5, alpha=0.5)
 
 # plots all possible path segments      
-def plot_path_options(nodes, boundary, obstacles):
+def plot_path_options(nodes, boundary, obstacles, plotting=True):
     num_nodes = len(nodes)
     neighbors = [[] for _ in range(num_nodes)]
 
@@ -123,9 +123,10 @@ def plot_path_options(nodes, boundary, obstacles):
             if is_visible(nodes[i, :], nodes[j, :], obstacles, boundary):
                 neighbors[i].append(j)
                 neighbors[j].append(i)
-                plt.plot([nodes[i, 0], nodes[j, 0]],
-                     [nodes[i, 1], nodes[j, 1]],
-                     color="tab:blue", linewidth=0.5, alpha=0.5)
+                if plotting :
+                    plt.plot([nodes[i, 0], nodes[j, 0]],
+                        [nodes[i, 1], nodes[j, 1]],
+                        color="tab:blue", linewidth=0.5, alpha=0.5)
     return neighbors
 
 #plots initial visibility graph

@@ -657,7 +657,8 @@ def draw_uncertainty_cone(frame, ekf):
 
     sigma_theta = np.sqrt(max(ekf.P[2, 2], 0))
     delta_theta = min(1.96 * sigma_theta, np.pi)
-    length = 100.0
+    length_cone = 150.0
+    length_arrow = 100.0
 
     angles = np.linspace(
         theta - delta_theta,
@@ -666,8 +667,8 @@ def draw_uncertainty_cone(frame, ekf):
     )
 
     arc = np.column_stack((
-        x + length * np.cos(angles),
-        y + length * np.sin(angles)
+        x + length_cone * np.cos(angles),
+        y + length_cone * np.sin(angles)
     ))
 
     cone_mm = np.vstack(([x, y], arc, [x, y]))
@@ -688,8 +689,8 @@ def draw_uncertainty_cone(frame, ekf):
     # Draw direction arrow
     arrow_mm = np.float32([
         [x, y],
-        [x + length * np.cos(theta),
-         y + length * np.sin(theta)]
+        [x + length_arrow * np.cos(theta),
+         y + length_arrow * np.sin(theta)]
     ]).reshape(-1, 1, 2)
 
     arrow_px = cv2.perspectiveTransform(arrow_mm, H_mm_inv)
