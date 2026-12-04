@@ -216,6 +216,11 @@ async def return_to_path(
         robot_pose
     )
 
+    print("rec global path", global_path)
+    print("sel seg", seg)
+    print("ret p", point)
+    print("R pose", robot_pose)
+    
     distance, heading, abs_heading = compute_heading(
         robot_pose,
         point,

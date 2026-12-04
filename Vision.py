@@ -5,10 +5,14 @@ import numpy as np
 import matplotlib.pyplot as plt
 import platform
 import asyncio, threading
+import time
+
+import ipywidgets as widgets
+from IPython.display import display
 
 
-TERRAIN_WIDTH_MM = 1095.0
-TERRAIN_HEIGHT_MM = 751.0
+TERRAIN_WIDTH_MM = 1159.0
+TERRAIN_HEIGHT_MM = 796.0
 PIXELS_PER_MM = 1.0
 MAP_WIDTH = round(TERRAIN_WIDTH_MM * PIXELS_PER_MM)
 MAP_HEIGHT = round(TERRAIN_HEIGHT_MM * PIXELS_PER_MM)
@@ -407,7 +411,9 @@ def get_goal_pose():
 def get_current_thymio_pose():
     if _live_thread is not None and _live_thread.is_alive():
         with _frame_lock:
-            return _latest_pose          # computed by the worker
+            if _latest_pose is None:
+                return None
+            return _latest_pose.copy()          # computed by the worker
 
     # original behaviour when the live view is off
     if camera is None or not camera.isOpened():
@@ -580,7 +586,6 @@ def live_camera_worker():
     """Background thread: capture + detect only. No OpenCV GUI calls here."""
     global _latest_frame, _latest_pose
     try:
-        start_camera()
         H_inv = np.linalg.inv(H)
         obstacle_boxes = []
         for obs in obstacles_px:
@@ -686,3 +691,46 @@ def stop_camera():
     if camera is not None:
         camera.release()
         camera = None
+        
+    
+
+# ====================================================
+
+
+def display_worker(path_camera, widget):
+    """Background thread: no OpenCV GUI calls, only encode + push to the widget."""
+    while not _live_stop.is_set():
+        with _frame_lock:
+            frame = _latest_frame
+        if frame is None:
+            time.sleep(0.01)
+            continue
+
+        frame = frame.copy()
+        if path_camera is not None:
+            cv2.polylines(frame, [path_camera], False, (0, 255, 255), 3)
+
+        frame = cv2.resize(frame, None, fx=0.5, fy=0.5)   # smaller = cheaper
+        ok, buf = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, 70])
+        if ok:
+            widget.value = buf.tobytes()
+        time.sleep(1 / 15)   # ~15 FPS is plenty for monitoring
+
+
+def start_live_camera_new(coords=None):
+    global _live_thread, _display_thread
+
+    path_camera = None
+    if coords is not None and len(coords) >= 2:
+        H_mm_inv = np.linalg.inv(H_mm)
+        pts = np.float32(coords).reshape(-1, 1, 2)
+        path_camera = np.rint(cv2.perspectiveTransform(pts, H_mm_inv)).astype(np.int32)
+
+    widget = widgets.Image(format="jpeg")
+    display(widget)          # must be called from the notebook thread, not a worker
+
+    _live_stop.clear()
+    _live_thread = threading.Thread(target=live_camera_worker, daemon=True)
+    _display_thread = threading.Thread(target=display_worker, args=(path_camera, widget), daemon=True)
+    _live_thread.start()
+    _display_thread.start()
