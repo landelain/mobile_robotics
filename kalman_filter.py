@@ -12,8 +12,8 @@ WHEEL_BASE = 95.0   # [mm] -> distance between wheels -> tune it on our robot TU
 LOOP_DT = 0.01  # [s] -> target loop period for the filter
 GATE = 11.34    # threshold for innovation -> chi-square (3 DoF) for 99% 
 
-#Q_RATE = np.diag([8.30418771, 8.30418771, 1e-3]) # process noise per second TUNING
-Q_RATE = np.diag([800.30418771, 800.30418771, 2])
+Q_RATE = np.diag([8.30418771, 8.30418771, 1e-3]) # process noise per second TUNING
+# Q_RATE = np.diag([800.30418771, 800.30418771, 2])
 MAX_AGE = 0.3 # [s] -> ignore camera frames older than this (at 30fps its reasonable)
 
 R_TUNED = np.diag([0.05869203500000153, 0.05094229499999994, 9.027500000000001e-05])

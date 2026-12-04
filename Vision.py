@@ -24,7 +24,7 @@ MARKER_GOAL = 5
 CAMERA_INDEX = None
 if platform.system() == "Windows":
     CAMERA_BACKEND = cv2.CAP_DSHOW
-    CAMERA_INDEX = 1
+    CAMERA_INDEX = 0
 elif platform.system() == "Darwin":
     CAMERA_BACKEND = cv2.CAP_AVFOUNDATION
     CAMERA_INDEX = 0
