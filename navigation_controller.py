@@ -6,6 +6,7 @@ import kalman_filter as kf
 
 from local_navigation import LocalNavigation, State
 from return_to_path import return_to_path
+from Vision import show_live_camera
 
 
 # Global path following controller
@@ -39,9 +40,16 @@ async def run_navigation(global_path, set_speed, client, node):
     await node.wait_for_variables({"prox.horizontal"})
 
     task = None
+    live_task = None
 
     try:
         task = await kf.start_kalman(client, node)
+
+        # Start live camera with path and Kalman uncertainty
+        live_task = asyncio.create_task(
+          show_live_camera(global_path, kf.ekf)
+        )
+
         start = time.monotonic()
 
         while waypoint < len(global_path):
@@ -117,6 +125,14 @@ async def run_navigation(global_path, set_speed, client, node):
 
     finally:
         await set_speed(0, 0)
+
+        if live_task is not None:
+            live_task.cancel()
+
+            try:
+                await live_task
+            except asyncio.CancelledError:
+                pass
 
         if task is not None:
             await kf.stop_kalman(task)
