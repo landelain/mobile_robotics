@@ -650,7 +650,58 @@ def draw_uncertainty_ellipse(frame, ekf):
     cv2.polylines(
         frame, [ellipse_px], True, (255, 0, 255), 2
     )
+def draw_uncertainty_cone(frame, ekf):
+    x, y, theta = ekf.x.copy()
 
+    sigma_theta = np.sqrt(max(ekf.P[2, 2], 0))
+    delta_theta = min(1.96 * sigma_theta, np.pi)
+    length = 100.0
+
+    angles = np.linspace(
+        theta - delta_theta,
+        theta + delta_theta,
+        60
+    )
+
+    arc = np.column_stack((
+        x + length * np.cos(angles),
+        y + length * np.sin(angles)
+    ))
+
+    cone_mm = np.vstack(([x, y], arc, [x, y]))
+    H_mm_inv = np.linalg.inv(H_mm)
+
+    cone_px = cv2.perspectiveTransform(
+        np.float32(cone_mm).reshape(-1, 1, 2),
+        H_mm_inv
+    )
+    cone_px = np.rint(cone_px).astype(np.int32)
+
+    # Draw cone
+    overlay = frame.copy()
+    cv2.fillPoly(overlay, [cone_px], (255, 255, 0))
+    cv2.addWeighted(overlay, 0.2, frame, 0.8, 0, frame)
+    cv2.polylines(frame, [cone_px], True, (255, 255, 0), 2)
+
+    # Draw direction arrow
+    arrow_mm = np.float32([
+        [x, y],
+        [x + length * np.cos(theta),
+         y + length * np.sin(theta)]
+    ]).reshape(-1, 1, 2)
+
+    arrow_px = cv2.perspectiveTransform(arrow_mm, H_mm_inv)
+    arrow_px = np.rint(arrow_px).astype(np.int32)
+
+    cv2.arrowedLine(
+        frame,
+        tuple(arrow_px[0, 0]),
+        tuple(arrow_px[1, 0]),
+        (255, 255, 0),
+        3,
+        tipLength=0.2
+    )
+    
 async def show_live_camera(coords=None, ekf=None):
     """Starts the capture thread and displays frames on the main thread."""
     global _live_thread
@@ -727,40 +778,77 @@ def stop_camera():
 # ====================================================
 
 
-def display_worker(path_camera, widget):
-    """Background thread: no OpenCV GUI calls, only encode + push to the widget."""
+def display_worker(path_camera, widget, get_ekf=None):
+    """Background thread: encode and push frames to the widget."""
+
     while not _live_stop.is_set():
         with _frame_lock:
             frame = _latest_frame
+
         if frame is None:
             time.sleep(0.01)
             continue
 
         frame = frame.copy()
-        if path_camera is not None:
-            cv2.polylines(frame, [path_camera], False, (0, 255, 255), 3)
 
-        frame = cv2.resize(frame, None, fx=0.5, fy=0.5)   # smaller = cheaper
-        ok, buf = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, 70])
+        # Draw global path
+        if path_camera is not None:
+            cv2.polylines(
+                frame, [path_camera], False,
+                (0, 255, 255), 3
+            )
+
+        # Draw Kalman uncertainties
+        ekf = get_ekf() if get_ekf is not None else None
+
+        if ekf is not None:
+            draw_uncertainty_ellipse(frame, ekf)
+            draw_uncertainty_cone(frame, ekf)
+
+        # Resize after drawing all annotations
+        frame = cv2.resize(
+            frame, None, fx=0.5, fy=0.5
+        )
+
+        ok, buf = cv2.imencode(
+            ".jpg", frame,
+            [cv2.IMWRITE_JPEG_QUALITY, 70]
+        )
+
         if ok:
             widget.value = buf.tobytes()
-        time.sleep(1 / 15)   # ~15 FPS is plenty for monitoring
+
+        time.sleep(1 / 15)
 
 
-def start_live_camera_new(coords=None):
+def start_live_camera_new(coords=None, get_ekf=None):
     global _live_thread, _display_thread
 
     path_camera = None
+
     if coords is not None and len(coords) >= 2:
         H_mm_inv = np.linalg.inv(H_mm)
         pts = np.float32(coords).reshape(-1, 1, 2)
-        path_camera = np.rint(cv2.perspectiveTransform(pts, H_mm_inv)).astype(np.int32)
+
+        path_camera = np.rint(
+            cv2.perspectiveTransform(pts, H_mm_inv)
+        ).astype(np.int32)
 
     widget = widgets.Image(format="jpeg")
-    display(widget)          # must be called from the notebook thread, not a worker
+    display(widget)
 
     _live_stop.clear()
-    _live_thread = threading.Thread(target=live_camera_worker, daemon=True)
-    _display_thread = threading.Thread(target=display_worker, args=(path_camera, widget), daemon=True)
+
+    _live_thread = threading.Thread(
+        target=live_camera_worker,
+        daemon=True
+    )
+
+    _display_thread = threading.Thread(
+        target=display_worker,
+        args=(path_camera, widget, get_ekf),
+        daemon=True
+    )
+
     _live_thread.start()
     _display_thread.start()
