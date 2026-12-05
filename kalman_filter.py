@@ -60,8 +60,8 @@ class EKF:
         S = self.H @ self.P @ self.H.T + self.R
         S_inv = np.linalg.inv(S)
         
-        if y @ S_inv @ y > GATE:
-            return False
+        # if y @ S_inv @ y > GATE:
+        #     return False
         
         K = self.P @ self.H.T @ S_inv
         
