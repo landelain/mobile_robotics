@@ -69,9 +69,18 @@ async def run_mission(node, coords):
         log = await stop_kalman(task)
         stop_live_camera()
         
+        # some kalman metrics overview
+        
         dts = np.diff(log["t"])
-        print("kalman frequency : ", 1/np.median(dts), "Hz", dts.max(), "s")
-        np.savez("kalman_logs.npz", t = np.array(log["t"]), z = np.array(log["z"]))
+        print("kalman frequency : ", round(1/np.median(dts), 2), "Hz", round(dts.max(), 2), "s")
+        
+        logt, logz = np.array(log["t"]), np.array(log["z"])
+        idx = np.argwhere(np.logical_not(np.isnan(logz[:, 0])))
+        cam_freq = 1/np.diff(logt[idx][:, 0]).mean()
+        # print("camera frequency : ", round(cam_freq, 2), " Hz")
+        
+       
+        
   
 
 
