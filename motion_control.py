@@ -276,8 +276,12 @@ async def start_watched_mission(node, client, obstacles, goal):
     while True:
         
         start = tuple(get_current_thymio_pose()[:2])
-        path, coords = run_global_nav(start, goal, obstacles, False)      
-
+        path, coords = run_global_nav(start, goal, obstacles, False)  
+        
+        if coords is None:
+            print("No path found for global navigation")
+            return  
+          
         mission  = asyncio.create_task(run_mission(node, coords))
         watch = asyncio.create_task(wait_for_kidnap(node))
 
