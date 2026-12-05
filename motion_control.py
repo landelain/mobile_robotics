@@ -2,6 +2,8 @@ import numpy as np
 import asyncio
 import math
 from kalman_filter import *
+from reactive_navigation import follow_reactive_path
+
 
 
 
@@ -174,7 +176,14 @@ class MotionController:
             print(f"Node {i} {tuple(node)}: {'reached' if ok else 'MISSED'} pose={self.pose().round(1)}")
             if not ok:
                 break
-            
+
+    async def follow_reactive_traj(self, trajectory):
+        return await follow_reactive_path(
+            trajectory,
+            self.set_speed,
+            self.node,
+            read_pose=self.pose,
+        )
             
 # ======================= Usage ====================================
 
