@@ -58,7 +58,7 @@ async def run_mission(node, coords):
     global_path = [tuple(p) for p in coords]
     start_live_camera_new(global_path, lambda : ekf)
         
-    mc = motion_control.MotionController(node, ekf, v=50, turn_w_max=2, turn_w_min=0.3)
+    mc = motion_control.MotionController(node, ekf, v=50, turn_w_max=1.5, turn_w_min=0.15)
     
     try:
         print("starting motion controller...")
