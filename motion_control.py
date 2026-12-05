@@ -137,7 +137,8 @@ class MotionController:
 
 
                 w = clip(self.head_gain * err, -self.head_w_max, self.head_w_max)
-                v = self.v * clip(distance / self.slow_dist, 0.2, 1.0)
+                v = self.v
+                # v = self.v * clip(distance / self.slow_dist, 0.2, 1.0)
                 
                 await self.command_velocity(v, w)
                 await asyncio.sleep(self.dt)
@@ -177,14 +178,39 @@ class MotionController:
             if not ok:
                 break
 
+    # async def follow_reactive_traj(self, trajectory):
+    #     return await follow_reactive_path(
+    #         trajectory,
+    #         self.set_speed,
+    #         self.node,
+    #         read_pose=self.pose,
+    #     )
+
     async def follow_reactive_traj(self, trajectory):
-        return await follow_reactive_path(
-            trajectory,
-            self.set_speed,
-            self.node,
-            read_pose=self.pose,
-        )
-            
+        if len(trajectory) == 0:
+            raise ValueError("Global planner returned an empty path")
+
+        # The first point is the planner's start position.
+        start_index = 1 if len(trajectory) > 1 else 0
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + 120.0
+
+        for i in range(start_index, len(trajectory)):
+            target = trajectory[i]
+            ok = await follow_reactive_path(
+                [target],
+                self.set_speed,
+                self.node,
+                timeout=deadline - loop.time(),
+                read_pose=self.pose,
+                go_to=self.go_to,
+            )
+            print(f"Node {i} {tuple(target)}: {'reached' if ok else 'MISSED'}")
+            if not ok:
+                return False
+
+        return True
+        
 # ======================= Usage ====================================
 
 

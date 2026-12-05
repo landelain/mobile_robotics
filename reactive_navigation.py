@@ -63,7 +63,7 @@ def waypoint_wheels(error):
 
 
 async def follow_reactive_path(
-    global_path, set_speed, node, timeout=120.0, *, read_pose=None
+    global_path, set_speed, node, timeout=120.0, *, read_pose=None, go_to=None
 ):
     import kalman_filter as kf
 
@@ -74,6 +74,20 @@ async def follow_reactive_path(
     steering = ReactiveSteering()
     waypoint_index = 1 if len(global_path) > 1 else 0
     filter_task = None
+
+    waypoint_task = None
+
+    async def stop_waypoint():
+        nonlocal waypoint_task
+        if waypoint_task is not None:
+            task = waypoint_task
+            waypoint_task = None
+            task.cancel()
+            try:
+                await task
+            except asyncio.CancelledError:
+                pass
+    
     await set_speed(0, 0)
 
     try:
@@ -119,6 +133,27 @@ async def follow_reactive_path(
                 print("Avoiding obstacle" if avoiding else "Resuming waypoint tracking")
 
             target = global_path[waypoint_index]
+
+            if go_to is not None:
+                if avoiding:
+                    await stop_waypoint()
+                    error = angle_to_waypoint(pose, target)
+                    await set_speed(*steering.wheel_targets(front_ir, error))
+                elif waypoint_task is None:
+                    await set_speed(0, 0)
+                    waypoint_task = asyncio.create_task(go_to(target))
+                elif waypoint_task.done():
+                    task = waypoint_task
+                    waypoint_task = None
+                    if not task.result():
+                        return False
+                    if waypoint_index == len(global_path) - 1:
+                        return True
+                    waypoint_index += 1
+
+                await asyncio.sleep(0.1)
+                continue
+
             if math.dist(pose[:2], target) <= 20.0:
                 if waypoint_index == len(global_path) - 1:
                     print("Goal reached")
@@ -136,7 +171,10 @@ async def follow_reactive_path(
         return False
     finally:
         try:
-            await set_speed(0, 0)
+            try:
+                await stop_waypoint()
+            finally:
+                await set_speed(0, 0)
         finally:
             if filter_task is not None:
                 await kf.stop_kalman(filter_task)

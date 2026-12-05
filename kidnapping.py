@@ -58,7 +58,7 @@ async def run_mission(node, coords):
     global_path = [tuple(p) for p in coords]
     start_live_camera_new(global_path, lambda : ekf)
         
-    mc = motion_control.MotionController(node, ekf, v=50)
+    mc = motion_control.MotionController(node, ekf, v=50, turn_w_max=2, turn_w_min=0.3)
     
     try:
         print("starting motion controller...")
@@ -71,6 +71,8 @@ async def run_mission(node, coords):
         
         dts = np.diff(log["t"])
         print("kalman frequency : ", 1/np.median(dts), "Hz", dts.max(), "s")
+        np.savez("kalman_logs.npz", t = np.array(log["t"]), z = np.array(log["z"]))
+  
 
 
 async def start_watched_mission(node, client, obstacles, goal):
