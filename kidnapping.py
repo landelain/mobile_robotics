@@ -62,7 +62,8 @@ async def run_mission(node, coords):
     
     try:
         print("starting motion controller...")
-        await mc.follow_traj(coords)
+        await mc.follow_reactive_traj(coords)
+        #await mc.follow_traj(coords)
     finally:
         await mc.stop()
         log = await stop_kalman(task)
