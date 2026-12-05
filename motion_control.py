@@ -2,16 +2,26 @@ import numpy as np
 import asyncio
 import math
 from kalman_filter import *
+from Vision import *
+from VisibilityGraph import *
 from reactive_navigation import follow_reactive_path
 
 
 
-
-# Big variables 
+# variables for motion controller
 
 MAX_THYMIO_SPEED = 500
-SPEED_TO_MM_S = 0.335    # [Thymio raw unit -> mm/s] -> tune it on our robot (~0.3-0.4) TUNING
-WHEEL_BASE = 95.0   # [mm] -> distance between wheels -> tune it on our robot TUNING
+SPEED_TO_MM_S = 0.335    
+WHEEL_BASE = 95.0   
+
+
+# variables for kidnapping
+
+GROUND_LIFT_THRESH = 50     
+LIFT_SAMPLES       = 5      # consecutive samples before declaring "kidnapped"
+LAND_SAMPLES       = 15     # consecutive good samples before declaring "landed"
+POLL_DT            = 0.05   # resampling time for watcher [s]
+
 
 
 
@@ -82,9 +92,6 @@ class MotionController:
     
     
     async def turn_to(self, heading):
-        """
-        Rotate in place until the EKF heading is within angle_tol of heading.
-        """
         
         loop = asyncio.get_event_loop()
         t_end = loop.time() + self.timeout
@@ -103,10 +110,6 @@ class MotionController:
 
 
     async def drive_to(self, target):
-        """
-        Drive toward target while steering back onto the straight line.
-        Returns 'reached' or 'realign' (heading drifted too far).
-        """
         
         tx, ty = target
         x0, y0, _ = self.pose()
@@ -127,7 +130,7 @@ class MotionController:
                 if remaining <= 0:
                     return "realign"
                 
-                cross_track = ( -(x - x0) * math.sin(leg) +(y - y0) * math.cos(leg))
+                cross_track = ( -(x - x0) * uy +(y - y0) * ux)
                 correction = math.atan(self.cross_track_gain * cross_track)
                 desired = wrap(leg - correction)
 
@@ -137,8 +140,7 @@ class MotionController:
 
 
                 w = clip(self.head_gain * err, -self.head_w_max, self.head_w_max)
-                v = self.v
-                # v = self.v * clip(distance / self.slow_dist, 0.2, 1.0)
+                v = self.v * clip(distance / self.slow_dist, 0.2, 1.0)
                 
                 await self.command_velocity(v, w)
                 await asyncio.sleep(self.dt)
@@ -171,20 +173,6 @@ class MotionController:
         return math.hypot(tx - x, ty - y) < self.distance_tol
     
 
-    async def follow_traj(self, trajectory):
-        for i, node in enumerate(trajectory):
-            ok = await self.go_to(node)
-            print(f"Node {i} {tuple(node)}: {'reached' if ok else 'MISSED'} pose={self.pose().round(1)}")
-            if not ok:
-                break
-
-    # async def follow_reactive_traj(self, trajectory):
-    #     return await follow_reactive_path(
-    #         trajectory,
-    #         self.set_speed,
-    #         self.node,
-    #         read_pose=self.pose,
-    #     )
 
     async def follow_reactive_traj(self, trajectory):
         if len(trajectory) == 0:
@@ -212,15 +200,111 @@ class MotionController:
 
         return True
         
-# ======================= Usage ====================================
+
+# =============== Motion Control with kidnapping ===================
 
 
-# task = await kalman.start_kalman(node)
-# mc = MotionController(node, kalman.ekf)      
-# try:
-#     await mc.follow(trajectory)
-# finally:
-#     await mc.stop()
-#     log = await kalman.stop_kalman(task)
+# ------ helpers -----------
 
+def ground(node):
+    return list(node.v.prox.ground.reflected)
+
+
+def airborne(node):
+    left, right = ground(node)
+    return left < GROUND_LIFT_THRESH and right < GROUND_LIFT_THRESH
+
+
+async def wait_for_kidnap(node):
+    print("starting kidnapping watcher...")
+    count = 0
+    while True:
+        count = count + 1 if airborne(node) else 0
+        if count >= LIFT_SAMPLES:
+            return
+        await asyncio.sleep(POLL_DT)
+
+
+async def wait_for_landing(node, client):
+    count, last = 0, None
+    while True:
+        count = count + 1 if not airborne(node) else 0
+        if count >= LAND_SAMPLES:
+            return
+        await client.sleep(POLL_DT)
+        # await asyncio.sleep(POLL_DT)
+
+
+
+# ---- main functions ---------
+
+
+async def run_mission(node, coords):
+    
+    print("starting Kalman...")
+    task, ekf = await start_kalman(node)
+    
+    print("starting live camera...")
+    global_path = [tuple(p) for p in coords]
+    start_live_camera_new(global_path, lambda : ekf)
+        
+    mc = MotionController(node, ekf, v=50, turn_w_max=1.5, turn_w_min=0.15)
+    
+    try:
+        print("starting motion controller...")
+        await mc.follow_reactive_traj(coords)
+    finally:
+        await mc.stop()
+        log = await stop_kalman(task)
+        stop_live_camera()
+        
+        # some kalman metrics overview
+        
+        dts = np.diff(log["t"])
+        print("kalman frequency : ", round(1/np.median(dts), 2), "Hz", round(dts.max(), 2), "s")
+        
+        logt, logz = np.array(log["t"]), np.array(log["z"])
+        idx = np.argwhere(np.logical_not(np.isnan(logz[:, 0])))
+        cam_freq = 1/np.diff(logt[idx][:, 0]).mean()
+        # print("camera frequency : ", round(cam_freq, 2), " Hz")
+  
+
+
+async def start_watched_mission(node, client, obstacles, goal):
+    await node.wait_for_variables({"prox.ground.reflected"})
+
+    while True:
+        
+        start = tuple(get_current_thymio_pose()[:2])
+        path, coords = run_global_nav(start, goal, obstacles, False)      
+
+        mission  = asyncio.create_task(run_mission(node, coords))
+        watch = asyncio.create_task(wait_for_kidnap(node))
+
+        done, _ = await asyncio.wait({mission, watch}, return_when=asyncio.FIRST_COMPLETED)
+
+        if mission in done:
+            watch.cancel()
+            await mission         
+            print("goal reached !")
+            return
+
+        # kidnapped
+        print("Kidnapping detected...")
+        mission.cancel()
+        try:
+            await mission          
+        except asyncio.CancelledError:
+            pass
+
+        await node.set_variables({"motor.left.target": [0], "motor.right.target": [0]})
+
+        print("waiting for thymio to be put down...")
+        
+        await node.watch(variables=True)   
+        await node.wait_for_variables({"prox.ground.reflected"})
+
+        await wait_for_landing(node, client)
+        await asyncio.sleep(1.0)   
+        print("landed, reruns global nav, restart kalman, restart live camera")
 

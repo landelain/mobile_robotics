@@ -22,7 +22,6 @@ R_TUNED = np.diag([0.05869203500000153, 0.05094229499999994, 9.027500000000001e-
 
 LOG_BOOL = False
 LOG_TIME = 0.05 # [s]
-V_TEST = 20.0  # [mm/s]
 
 
 # class of the Extended Kalman Filter
@@ -60,8 +59,8 @@ class EKF:
         S = self.H @ self.P @ self.H.T + self.R
         S_inv = np.linalg.inv(S)
         
-        if y @ S_inv @ y > GATE:
-            return False
+        # if y @ S_inv @ y > GATE:
+        #     return False
         
         K = self.P @ self.H.T @ S_inv
         
@@ -80,10 +79,7 @@ def read_wheels_speed(node):
     return l * SPEED_TO_MM_S, r * SPEED_TO_MM_S
 
 
-  
-def get_camera_pose(): # test version
-    t = time.perf_counter() - _t0
-    return np.array([V_TEST * t, 0.0, 0.0])
+
     
     
 
@@ -171,7 +167,6 @@ async def start_kalman(nd):
         import Vision
         while cam_running:
             z = Vision.get_current_thymio_pose()
-            # z = get_camera_pose()
             if z is not None:
                 latest["z"] = z
                 latest["t"] = time.perf_counter()
