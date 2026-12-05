@@ -14,16 +14,40 @@ boundary = [(0, 0),
             (TERRAIN_WIDTH_MM, TERRAIN_HEIGHT_MM), 
             (0, TERRAIN_HEIGHT_MM)]
 
-# runs Global Navigation
-def run_global_nav(start, goal, raw_obstacles, plotting = True):
+def run_global_nav(start, goal, raw_obstacles, plotting=True):
     obstacles = grow_obstacles(raw_obstacles, THYMIO_SIDE + SIDE_MARGIN)
     nodes = np.array([start, goal] + [v for ob in obstacles for v in ob])
-    neighbors = plot_path_options(nodes, boundary, obstacles, plotting)
+
+    ax1 = ax2 = None
+    if plotting:
+        fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(14, 7))
+        draw_map(ax1, obstacles, start, goal, boundary)
+        draw_map(ax2, obstacles, start, goal, boundary)
+        ax1.set_title("Visibility graph")
+        ax2.set_title("Optimal path")
+
+    neighbors = plot_path_options(nodes, boundary, obstacles, ax1)
     distance = map_distances(nodes)
     path, cost, explored, ops, coords = path_search(nodes, neighbors, distance)
+
     if plotting:
-        plot_route(path, obstacles, start, goal, nodes, boundary)
+        plot_route(path, nodes, ax2)
+        plt.show()
     return path, coords
+
+def draw_map(ax, obstacles, start, goal, boundary):
+    for verts in obstacles:
+        ax.add_patch(MplPolygon(verts, closed=True,
+                                facecolor="lightgray", edgecolor="black"))
+    ax.add_patch(MplPolygon(boundary, closed=True, fill=False, edgecolor="black"))
+    ax.scatter(*start, s=80, color="green", zorder=4, label="start")
+    ax.scatter(*goal, s=80, color="orange", zorder=4, label="goal")
+    ax.set_aspect("equal")
+    ax.autoscale_view()
+    ax.legend()
+    ax.set_xlabel("x")
+    ax.set_ylabel("y")
+
 
 # adds buffer to obstacles
 def grow_obstacles(obstacles, pad):
@@ -105,46 +129,22 @@ def path_search(nodes, neighbors, distance, start=0, goal=1):
 
     return None, float("inf"), explored, operation_count, None   # no path found
 
-# plots final path
-def plot_route(path, obstacles, start, goal, nodes, boundary):
-    plot_visibility_graph(obstacles, start, goal, boundary)
+def plot_route(path, nodes, ax):
     for i in range(len(path) - 1):
-        plt.plot([nodes[path[i], 0], nodes[path[i+1], 0]],
-                     [nodes[path[i], 1], nodes[path[i+1], 1]],
-                     color="tab:red", linewidth=0.5, alpha=0.5)
+        ax.plot([nodes[path[i], 0], nodes[path[i+1], 0]],
+                [nodes[path[i], 1], nodes[path[i+1], 1]],
+                color="tab:red", linewidth=1.0)
 
-# plots all possible path segments      
-def plot_path_options(nodes, boundary, obstacles, plotting=True):
+def plot_path_options(nodes, boundary, obstacles, ax=None):
     num_nodes = len(nodes)
     neighbors = [[] for _ in range(num_nodes)]
-
     for i in range(num_nodes):
         for j in range(i + 1, num_nodes):
             if is_visible(nodes[i, :], nodes[j, :], obstacles, boundary):
                 neighbors[i].append(j)
                 neighbors[j].append(i)
-                if plotting :
-                    plt.plot([nodes[i, 0], nodes[j, 0]],
-                        [nodes[i, 1], nodes[j, 1]],
-                        color="tab:blue", linewidth=0.5, alpha=0.5)
+                if ax is not None:
+                    ax.plot([nodes[i, 0], nodes[j, 0]],
+                            [nodes[i, 1], nodes[j, 1]],
+                            color="tab:blue", linewidth=0.5, alpha=0.5)
     return neighbors
-
-#plots initial visibility graph
-def plot_visibility_graph(obstacles, start, goal, boundary):
-    fig, ax = plt.subplots(figsize=(7, 7))
-
-    # 1. obstacles, straight from the vertex lists
-    for verts in obstacles:
-        ax.add_patch(MplPolygon(verts, closed=True,
-                                facecolor="lightgray", edgecolor="black"))
-        
-    ax.add_patch(MplPolygon(boundary, closed=True, fill=False, edgecolor="black"))
-
-    ax.scatter(*start, s=80, color="green", zorder=4, label="start")
-    ax.scatter(*goal, s=80, color="orange", zorder=4, label="goal")
-    
-
-    ax.set_aspect("equal")        # keeps angles and lengths undistorted
-    ax.autoscale_view()
-    ax.legend()
-    ax.set_xlabel("x"); ax.set_ylabel("y")
