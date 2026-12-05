@@ -24,10 +24,12 @@ MARKER_GOAL = 5
 CAMERA_INDEX = None
 if platform.system() == "Windows":
     CAMERA_BACKEND = cv2.CAP_DSHOW
-    CAMERA_INDEX = 0
+    CAMERA_INDEX = 1
+    print("test=1")
 elif platform.system() == "Darwin":
     CAMERA_BACKEND = cv2.CAP_AVFOUNDATION
     CAMERA_INDEX = 0
+    print("test=0") 
 else:
     CAMERA_BACKEND = cv2.CAP_ANY
 CAPTURE_NEW_IMAGE = False
