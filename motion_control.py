@@ -205,7 +205,8 @@ class MotionController:
                 read_pose=self.pose,
                 go_to=self.go_to,
             )
-            print(f"Node {i} {tuple(target)}: {'reached' if ok else 'MISSED'}")
+            printtarget = (round(target[0], 2), round(target[1], 2))
+            print(f"Node {i} {printtarget}: {'reached' if ok else 'MISSED'}")
             if not ok:
                 return False
 

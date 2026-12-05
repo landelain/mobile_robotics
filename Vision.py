@@ -349,7 +349,6 @@ def initialize_vision(capture_new_image=None):
     cv2.imwrite(str(OUTPUT_IMAGE), annotated)
     plt.figure(figsize=(13,8))
     plt.imshow(cv2.cvtColor(annotated, cv2.COLOR_BGR2RGB))
-    plt.title('Carte annotée — 4 points par obstacle (voir valeurs en mm cellule 7)')
     plt.axis('off')
     plt.show()
     print('Image enregistrée :', OUTPUT_IMAGE.resolve())

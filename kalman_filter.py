@@ -10,6 +10,7 @@ import asyncio, threading, time
 SPEED_TO_MM_S = 0.335    # [Thymio raw unit -> mm/s] -> tune it on our robot (~0.3-0.4) TUNING
 WHEEL_BASE = 95.0   # [mm] -> distance between wheels -> tune it on our robot TUNING
 LOOP_DT = 0.01  # [s] -> target loop period for the filter
+CAMERA_FREQ = 2 # [Hz] -> frequency at which the camera is sampled for observations
 GATE = 11.34    # threshold for innovation -> chi-square (3 DoF) for 99% 
 
 Q_RATE = np.diag([8.30418771, 8.30418771, 1e-3]) # process noise per second TUNING
@@ -175,8 +176,7 @@ async def start_kalman(nd):
                 latest["z"] = z
                 latest["t"] = time.perf_counter()
                 latest["stamp"] += 1 
-            time.sleep(1)
-            # time.sleep(1 / 30)   # camera frame rate
+            time.sleep(1/CAMERA_FREQ) # frame rate
 
     _t0 = time.perf_counter()
     cam_thread = threading.Thread(target=camera_worker, daemon=True)
