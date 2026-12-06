@@ -1,16 +1,16 @@
-"""Follow a global waypoint route with reactive IR obstacle avoidance."""
+# Follow a global waypoint route with reactive IR obstacle avoidance
 
 import asyncio
 import math
 import time
 
-# Real-world mm per planner/EKF map unit. 1.0 if the map really is in mm.
-# Measure it with calibrate_straight_drive() below.
+# millimeters (mm) per planner/EKF map unit. 1.0 if the map really is in mm.
+# measure it with calibrate_straight_drive() below.
 MM_PER_MAP_UNIT = 1.0
-ARRIVAL_TOLERANCE = 20.0  # real mm
-PASS_DISTANCE = 70.0      # real mm to drive straight on after the IR clears, before rejoining
+ARRIVAL_TOLERANCE = 20.0  # mm
+PASS_DISTANCE = 70.0      # mm to drive straight on after the IR clears, before rejoining
 PASS_SPEED = 100          # wheel speed while driving on
-HEADING_PROBE_DISTANCE = 20.0  # real mm ahead of the robot used to pick the rejoin point
+HEADING_PROBE_DISTANCE = 20.0  # mm ahead of the robot used to pick the rejoin point
 
 EMERGENCY_IR = 4000       # front IR reading that triggers the recovery
 BACKUP_SPEED = -100       # wheel speed while reversing
@@ -19,9 +19,8 @@ TURN_SPEED = 80           # wheel speed while turning away (left/right opposite)
 TURN_TIME = 0.5           # s to turn away; raise for a bigger turn
 MAX_RECOVERIES = 5        # recoveries allowed before giving up
 
-
+# distance between two map points, in mm
 def map_dist(a, b):
-    """Distance between two map points, in real mm."""
     return math.dist(a, b) * MM_PER_MAP_UNIT
 
 
@@ -30,35 +29,29 @@ def angle_to_waypoint(pose, waypoint):
     error = math.atan2(waypoint[1] - y, waypoint[0] - x) - heading
     return math.atan2(math.sin(error), math.cos(error))
 
-
+# finds the best point on the global path closest to a probe ahead of the Thymio
 def closest_point_on_path(path, pose, start_segment=0,
                           probe_distance=HEADING_PROBE_DISTANCE):
-    """
-    Find the best point on a polyline path to rejoin, measured from a probe
-    point that lies `probe_distance` real mm ahead of the robot along its heading.
 
-    path: list of (x, y) waypoints
-    pose: (x, y, theta) with theta in rad. With only (x, y) there is no
-        heading, so the robot's own position is used as the probe.
-    start_segment: first segment to consider. Segments before it are ignored,
-        so the robot can never be sent backwards along the route.
-    probe_distance: how far ahead of the robot the probe point sits (real mm).
-
-    Returns: (closest_point, distance_from_probe, segment_index)
-    """
+    # starts the probe at the robot's position in map coordinates 
     px, py = pose[0], pose[1]
+
+    # if the pose has a heading, move the probe ahead of the robot by probe_distance
     if len(pose) >= 3:
-        ahead = probe_distance / MM_PER_MAP_UNIT  # real mm -> map units
+        ahead = probe_distance / MM_PER_MAP_UNIT  # mm -> map units
         px += ahead * math.cos(pose[2])
         py += ahead * math.sin(pose[2])
 
+    # if the path has only one point, return that point and its distance to the probe
     if len(path) == 1:
         return path[0], math.hypot(px - path[0][0], py - path[0][1]), 0
 
+    # otherwise, find the closest point on the path segments starting from start_segment
     start_segment = max(0, min(start_segment, len(path) - 2))
     best_point, best_dist, best_idx = None, float("inf"), start_segment
 
     for i in range(start_segment, len(path) - 1):
+        # segment i goes from path[i] to path[i+1], waytpoint A to the next waypoint B
         ax, ay = path[i]
         bx, by = path[i + 1]
         abx, aby = bx - ax, by - ay
@@ -71,47 +64,56 @@ def closest_point_on_path(path, pose, start_segment=0,
             t = ((px - ax) * abx + (py - ay) * aby) / seg_len_sq
             t = max(0.0, min(1.0, t))
 
+        # find the candidate point on the segment and its distance to the probe
         cx, cy = ax + t * abx, ay + t * aby
         d = math.hypot(px - cx, py - cy)
 
+        # keep the closest candidate found so far
         if d < best_dist:
             best_point, best_dist, best_idx = (cx, cy), d, i
 
+    # return the rejoin point, distance in map units and segment index
     return best_point, best_dist, best_idx
 
-
+# choose a rejoin target after the Thymio avoids an obstacle
 def plan_return(path, pose, waypoint_index, tolerance=ARRIVAL_TOLERANCE):
-    """
-    After an avoidance manoeuvre, pick where to rejoin the global path.
 
-    Returns (return_point, next_waypoint_index). return_point is None when
-    the closest point is (almost) a waypoint, so the robot can just head to
-    that waypoint directly.
-    """
+    # search from the segment leading to the current waypoint
     point, _, segment = closest_point_on_path(
         path, pose, start_segment=max(waypoint_index - 1, 0)
     )
+
     next_index = min(segment + 1, len(path) - 1)
+
+    # if the rejoin point is close to that waypoint, aim there directly
     if map_dist(point, path[next_index]) <= tolerance:
         return None, next_index
+
+    # otherwise, aim for the temporary rejoin point first
     return point, next_index
 
+# ================== Local navigation class =======================
 
+# uses the front IR sensors and waypoint direction to steer around obstacles
 class ReactiveSteering:
-    """Use front IR measurements and the active waypoint to steer."""
 
     def __init__(self):
-        self.active = False
-        self.clear_time = 0.0
-        self.turn_side = 0
+        self.active = False         # wheter obstavle avoidance is active
+        self.clear_time = 0.0       # seconds with all front readings < 1000
+        self.turn_side = 0          # 0 = not yet decided, 1 = turn left, -1 = turn right
 
     def update_mode(self, front_ir, dt):
         strongest = max(front_ir)
+
+        # enter avoidance if any front sensor reads > 1600
         if strongest > 1600:
             self.active = True
             self.clear_time = 0.0
         elif self.active:
+            # count clear time only while avoiding; reset if any front sensor reads > 1000
             self.clear_time = self.clear_time + dt if strongest < 1000 else 0.0
+
+            # leave avoidance mode if the front has been clear for 1 second
             if self.clear_time >= 1.0:
                 self.active = False
                 self.clear_time = 0.0
@@ -121,26 +123,32 @@ class ReactiveSteering:
     def wheel_targets(self, front_ir, heading_error):
         far_left, near_left, center, near_right, far_right = front_ir
 
+        # realease the stored turn direction when the center reading drops below 200
         if center < 200:
             self.turn_side = 0
         elif center > 600 and self.turn_side == 0:
+            # choose a turn away from the side with the higher IR reading
             imbalance = near_right + far_right - near_left - far_left
+            # or toward the waypoint if equal
             preference = imbalance or heading_error
             self.turn_side = 1 if preference >= 0 else -1
 
+        # reduce the base wheel command as the centre reading rises
         cruise = max(60.0, 160.0 - 0.03 * center)
         turn = (
-            0.05 * (near_right - near_left)
-            + 0.04 * (far_right - far_left)
-            + 0.06 * center * self.turn_side
-            + 20.0 * heading_error
+            0.05 * (near_right - near_left)     # steer away from the stronger inner reading
+            + 0.04 * (far_right - far_left)     # steer away from the stronger outer reading
+            + 0.06 * center * self.turn_side    # reinforce the chosen turn near an obstacle
+            + 20.0 * heading_error              # add steering toward the waypoint
         )
+
+        # return the left and right wheel speeds, clipped to [-200, 200] 
         return tuple(int(max(-200, min(200, speed)))
                      for speed in (cruise - turn, cruise + turn))
 
-
+# normal waypoint steering using the heading error
 def waypoint_wheels(error):
-    """Normal waypoint steering from the existing navigation controller."""
+    
     if abs(error) > math.radians(15):
         direction = 1 if error > 0 else -1
         return -60 * direction, 60 * direction
@@ -148,47 +156,46 @@ def waypoint_wheels(error):
     correction = 50 * error
     return int(100 - correction), int(100 + correction)
 
-
+# Drive straight and measure the displacement in map units for calibraition
 async def calibrate_straight_drive(set_speed, read_pose, speed=PASS_SPEED, duration=3.0):
-    """Drive straight and report how far the pose says the robot went.
-
-    Measure the real distance with a ruler (same reference point on the robot
-    before and after), then:
-        MM_PER_MAP_UNIT = real_mm / reported_map_distance
-    The real distance / duration also gives the robot's true speed in mm/s.
-    """
+    
     start = tuple(read_pose()[:2])
+
     await set_speed(speed, speed)
     await asyncio.sleep(duration)
+    
     await set_speed(0, 0)
     await asyncio.sleep(1.0)  # let the robot stop and the pose catch up
+    
     end = tuple(read_pose()[:2])
     travelled = math.dist(start, end)
     # print(f"Pose says {travelled:.1f} map units over {duration:.1f} s at speed {speed}. "
     #       f"Measure the real distance: MM_PER_MAP_UNIT = real_mm / {travelled:.1f}")
     return travelled
 
-
+# follow the global path, avoid obstacle and rejoing the global path
 async def follow_reactive_path(
     global_path, set_speed, node, timeout=120.0, *, read_pose=None, go_to=None
 ):
-    """Follow planner coordinates in mm using the EKF pose (heading in rad)."""
+    # follow planner coordinates in mm using the EKF pose (heading in rad)
     import kalman_filter as kf
 
     if len(global_path) == 0:
         raise ValueError("Global planner returned an empty path")
 
     steering = ReactiveSteering()
+    
     waypoint_index = 1 if len(global_path) > 1 else 0
     last_index = len(global_path) - 1
+    
     return_point = None  # temporary target on the global path after avoiding
     pass_start = None    # (x, y) where the IR cleared; set while driving on past the obstacle
     recoveries = 0       # emergency back-ups since avoidance last completed
     filter_task = None
-
     waypoint_task = None
 
     async def stop_waypoint():
+        # wait for normal steering to stop before ending avoidance commands
         nonlocal waypoint_task
         if waypoint_task is not None:
             task = waypoint_task
@@ -202,8 +209,10 @@ async def follow_reactive_path(
     await set_speed(0, 0)
 
     try:
+        # waits until Thymio's horizontal IR readings are available
         await node.wait_for_variables({"prox.horizontal"})
 
+        # use the EKF pose if no read_pose function is provided
         if read_pose is None:
             try:
                 filter_task, pose_filter = await asyncio.wait_for(
@@ -218,8 +227,8 @@ async def follow_reactive_path(
                 return pose_filter.x
 
         if len(global_path) == 1:
-            # Only the target was given, so there is no line to rejoin. Build
-            # the leg from where the robot starts to that target.
+            # only the target was given, so there is no line to rejoin. Build
+            # the leg from where the robot starts to that target
             global_path = [tuple(read_pose()[:2]), global_path[0]]
             waypoint_index = last_index = 1
 
@@ -260,7 +269,7 @@ async def follow_reactive_path(
                 await set_speed(BACKUP_SPEED, BACKUP_SPEED)
                 await asyncio.sleep(BACKUP_TIME)
 
-                # 2) Turn on the spot, away from the side reading higher.
+                # 2) Turn on the spot, away from the side with strongest reading.
                 side = (front_ir[3] + front_ir[4]) - (front_ir[0] + front_ir[1])
                 if side > 0:    # obstacle on the right: turn left
                     await set_speed(-TURN_SPEED, TURN_SPEED)
@@ -269,7 +278,7 @@ async def follow_reactive_path(
                 await asyncio.sleep(TURN_TIME)
                 await set_speed(0, 0)
 
-                # Stay in avoidance mode and don't count the pause as "clear".
+                # stay in avoidance mode and don't count the pause as "clear".
                 steering.active = True
                 steering.clear_time = 0.0
                 steering.turn_side = 0
@@ -293,7 +302,7 @@ async def follow_reactive_path(
                     pass_start = None  # obstacle seen again; back to avoidance
                 elif map_dist(pose[:2], pass_start) >= PASS_DISTANCE:
                     pass_start = None
-                    # Now rejoin the global path at its closest point instead of
+                    # now rejoin the global path at its closest point instead of
                     # heading for the next waypoint.
                     return_point, waypoint_index = plan_return(
                         global_path, pose, waypoint_index
