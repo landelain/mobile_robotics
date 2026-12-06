@@ -14,6 +14,10 @@ boundary = [(0, 0),
             (TERRAIN_WIDTH_MM, TERRAIN_HEIGHT_MM), 
             (0, TERRAIN_HEIGHT_MM)]
 
+# runs all of global navigation: 
+#   - map formation
+#   - route planning
+#   - path selection
 def run_global_nav(start, goal, raw_obstacles, plotting=True):
     obstacles = grow_obstacles(raw_obstacles, THYMIO_SIDE + SIDE_MARGIN)
     nodes = np.array([start, goal] + [v for ob in obstacles for v in ob])
@@ -35,6 +39,7 @@ def run_global_nav(start, goal, raw_obstacles, plotting=True):
         plt.show()
     return path, coords
 
+# draws map of the obstacles, start, goal, and boundary
 def draw_map(ax, obstacles, start, goal, boundary):
     for verts in obstacles:
         ax.add_patch(MplPolygon(verts, closed=True,
@@ -129,12 +134,14 @@ def path_search(nodes, neighbors, distance, start=0, goal=1):
 
     return None, float("inf"), explored, operation_count, None   # no path found
 
+# plots the optimal route computed by A*
 def plot_route(path, nodes, ax):
     for i in range(len(path) - 1):
         ax.plot([nodes[path[i], 0], nodes[path[i+1], 0]],
                 [nodes[path[i], 1], nodes[path[i+1], 1]],
                 color="tab:red", linewidth=1.0)
 
+# plots all possible routes between start and goal
 def plot_path_options(nodes, boundary, obstacles, ax=None):
     num_nodes = len(nodes)
     neighbors = [[] for _ in range(num_nodes)]
